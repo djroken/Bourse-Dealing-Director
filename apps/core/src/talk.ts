@@ -34,6 +34,13 @@ export interface TalkOptions {
   onMemory?: (memory: RoundMemory[]) => void;
   /** A seat's own lessons from scored ideas, shown in its prompts. */
   notesFor?: (agentId: string) => string[];
+  /**
+   * Debate large ideas: a floor-talk idea at or above this confidence is argued (the case against, the proposer's
+   * answer, a verdict) before it reaches the owner. Default 0.7; above 1 turns debates off.
+   */
+  debateMinConfidence?: number;
+  /** Most debates per round (each is up to three model calls). Default 1. */
+  debatesPerRound?: number;
   /** Most talk-it-out replies per round (model seats answering a colleague). Default 2; 0 turns them off. */
   replies?: number;
 }
@@ -102,6 +109,8 @@ export interface TalkLine {
   mood?: Mood;
   stance?: Stance;
   replyTo?: string;
+  /** Part of a debate: already argued out, so it doesn't start another exchange. */
+  debate?: boolean;
 }
 
 export const MOODS = ['confident', 'excited', 'calm', 'cautious', 'unsure', 'sceptical', 'worried'] as const;
@@ -421,13 +430,17 @@ export function createTalk(opts: TalkOptions) {
    * The talk-it-out part: model seats that were named by a colleague, or that stand opposite a colleague on the same
    * symbol, answer that colleague once. At most `replies` per round, the most direct disagreements first.
    */
-  function crossTalk(lines: TalkLine[], max: number): Array<{ a: FloorAgent; to: TalkLine }> {
+  function crossTalk(all: TalkLine[], max: number): Array<{ a: FloorAgent; to: TalkLine }> {
     if (max <= 0) return [];
+    // A debate has already been argued out: its lines don't start another exchange, and its speakers have had their say.
+    const debated = new Set(all.filter((l) => l.debate).map((l) => l.who));
+    const lines = all.filter((l) => !l.debate);
     const out: Array<{ a: FloorAgent; to: TalkLine; weight: number }> = [];
     const used = new Set<string>();
     for (const a of engine.agents) {
       if (a.external || a.state !== 'running' || !isModel(a)) continue;
       const me = first(a.config.name);
+      if (debated.has(me)) continue;
       const mine = [...lines].reverse().find((l) => l.who === me);
       if (!mine) continue; // only seats that took part answer back
       const named = lines.find((l) => l.who !== me && new RegExp(`\\b${me.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(l.text) && lines.indexOf(l) > lines.indexOf(mine));
@@ -472,28 +485,73 @@ export function createTalk(opts: TalkOptions) {
       if (keep) reserveNoted = true;
       return keep;
     };
-    const say = (a: FloorAgent, said: Said | null, model: string | null, replyTo?: string) => {
+    const say = (a: FloorAgent, said: Said | null, model: string | null, replyTo?: string, extra: { debate?: 'AGAINST' | 'FOR' | 'VERDICT'; verdict?: 'GO' | 'HALF' | 'NO' } = {}) => {
       if (!said?.text) return;
       const meta = {
-        round: id, ...(model ? { model } : { stub: true }),
+        round: id, ...(model ? { model } : { stub: true }), ...extra,
         ...(said.mood ? { mood: said.mood } : {}), ...(said.stance ? { stance: said.stance } : {}),
         ...(said.picks?.length ? { picks: said.picks } : {}), ...(replyTo ? { replyTo } : {}),
       };
       const text = engine.speak({ id: a.id, role: a.config.role, name: a.config.name }, said.text, meta);
-      if (text) lines.push({ who: first(a.config.name), role: a.config.role, text, stub: !model, ...(said.mood ? { mood: said.mood } : {}), ...(said.stance ? { stance: said.stance } : {}), ...(replyTo ? { replyTo } : {}) });
+      if (text) lines.push({ who: first(a.config.name), role: a.config.role, text, stub: !model, ...(said.mood ? { mood: said.mood } : {}), ...(said.stance ? { stance: said.stance } : {}), ...(replyTo ? { replyTo } : {}), ...(extra.debate ? { debate: true } : {}) });
       if (said.picks?.length) picks = [...new Set([...picks, ...said.picks])].slice(0, 3);
     };
     /** A model seat's turn: speak, maybe propose an idea, record the call. */
+    let debatesLeft = opts.debatesPerRound ?? 1;
+    const minConf = opts.debateMinConfidence ?? 0.7;
+    /**
+     * A large idea is argued before it goes anywhere: the colleague most against it (or Risk) makes the case against,
+     * the proposer answers, and the Director (or Risk) rules GO, HALF or NO. Needs model seats for all three parts;
+     * without them, or when the free allowance is low, the idea goes on as before.
+     */
+    const debate = async (prop: FloorAgent, idea: NonNullable<TalkReply['idea']>): Promise<{ verdict: 'GO' | 'HALF' | 'NO'; debated: boolean }> => {
+      if (debatesLeft <= 0 || idea.confidence < minConf) return { verdict: 'GO', debated: false };
+      const me = first(prop.config.name);
+      const ok = (x: FloorAgent | undefined): x is FloorAgent => !!x && x.id !== prop.id && x.state === 'running' && isModel(x) && !saveFree(x);
+      const latest = (who: string) => [...lines].reverse().find((l) => l.who === who && l.stance?.symbol === idea.symbol)?.stance;
+      const against = engine.agents.find((x) => ok(x) && !x.external && x.config.trades && latest(first(x.config.name))?.view === (idea.side === 'BUY' ? 'BEAR' : 'BULL'));
+      const risk = seat('Risk Officer');
+      const director = seat('Dealing Director');
+      const bear = against ?? (ok(risk) ? risk : undefined) ?? engine.agents.find((x) => ok(x) && !x.external && x.config.trades);
+      const judge = [director, risk].find((x) => ok(x) && x!.id !== bear?.id);
+      if (!bear || !judge || saveFree(prop)) return { verdict: 'GO', debated: false };
+      debatesLeft -= 1;
+      const what = `${idea.side} ${idea.symbol} at ${Math.round(idea.confidence * 100)}% confidence`;
+      const call = async (a: FloorAgent, task: string) => {
+        const r = await modelLine(a, task, lines, owner, id, picks);
+        if (r) opts.onCall?.({ ...r.rec, task: `debate: ${task}`.slice(0, 400), say: r.say.slice(0, 480) });
+        return r;
+      };
+      const bearName = first(bear.config.name);
+      const b = await call(bear, `Debate: ${me} wants to ${what}. Make the strongest case AGAINST it, to ${me} by name: what could go wrong, what they are missing. Concrete, no theatre.`);
+      if (b) say(bear, { text: b.say, mood: b.mood, stance: b.stance }, bear.config.model, me, { debate: 'AGAINST' });
+      const p = await call(prop, `Debate: ${bearName} argued against your ${idea.side} ${idea.symbol}. Answer their strongest point, to them by name, and say whether you still want the trade.`);
+      if (p) say(prop, { text: p.say, mood: p.mood, stance: p.stance }, prop.config.model, bearName, { debate: 'FOR' });
+      const j = await call(judge, `Debate verdict on ${me}'s ${idea.side} ${idea.symbol}: weigh the case for and against in one or two sentences and rule. Add "verdict": "GO" (as proposed), "HALF" (half size) or "NO" (drop it) to your JSON.`);
+      const raw = j?.rec.reply ?? '';
+      const m = raw.match(/"verdict"\s*:\s*"(GO|HALF|NO)"/i);
+      // No clear ruling: the cautious middle.
+      const verdict = (m ? m[1]!.toUpperCase() : 'HALF') as 'GO' | 'HALF' | 'NO';
+      if (j) say(judge, { text: j.say, mood: j.mood }, judge.config.model, me, { debate: 'VERDICT', verdict });
+      else say(judge, { text: `No ruling came back on ${me}'s ${idea.side} ${idea.symbol}, so it goes at half size.` }, null, me, { debate: 'VERDICT', verdict });
+      return { verdict, debated: true };
+    };
+
     const modelTurn = async (a: FloorAgent, task: string, replyTo?: string) => {
       const r = await modelLine(a, task, lines, owner, id, picks);
       if (!r) return;
       say(a, { text: r.say, mood: r.mood, stance: r.stance, picks: r.picks }, a.config.model, replyTo);
       let ideaId: string | null = null;
       if (r.idea) {
-        const p = engine.proposeIdea(a, r.idea.symbol, r.idea.side, r.idea.confidence, `${a.config.model} in floor talk: ${r.say}`);
-        if (p.ok) {
-          leans.push({ who: first(a.config.name), symbol: r.idea.symbol, side: r.idea.side });
-          ideaId = p.ideaId;
+        const d = await debate(a, r.idea);
+        if (d.verdict !== 'NO') {
+          const conf = d.verdict === 'HALF' ? Math.max(0.05, r.idea.confidence / 2) : r.idea.confidence;
+          const why = d.debated ? ` (debated: ${d.verdict === 'GO' ? 'go as proposed' : 'half size'})` : '';
+          const p = engine.proposeIdea(a, r.idea.symbol, r.idea.side, conf, `${a.config.model} in floor talk${why}: ${r.say}`);
+          if (p.ok) {
+            leans.push({ who: first(a.config.name), symbol: r.idea.symbol, side: r.idea.side });
+            ideaId = p.ideaId;
+          }
         }
       }
       opts.onCall?.({ ...r.rec, say: r.say.slice(0, 480), idea: r.idea, ideaId });

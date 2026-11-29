@@ -24,6 +24,8 @@ Start it with `pnpm dev:core` (listens on `127.0.0.1:4000`). Configuration is by
 | `BOURSE_MODEL_AUTO` | saved setting (off) | `paper` lets model seats on AUTO trade their own ideas on the paper venue; `off` keeps them suggest-only. Overrides the setting saved from the Desk. |
 | `OPENROUTER_FREE_DAILY_CAP` | `45` | Calls a day to OpenRouter's free models, across every seat. OpenRouter allows 50 without credits, 1,000 with $10+ of credits. `0` = no limit. |
 | `BOURSE_FREE_BACKGROUND` | off | `on` lets free-model seats make background market checks too (they use the allowance fast). |
+| `BOURSE_DEBATE_MIN_CONF` | `0.7` | Floor-talk ideas at or above this confidence are debated before they reach you (0 to 1, or `off`). |
+| `BOURSE_DEBATES_PER_ROUND` | `1` | Most debates per floor round (0 to 3). Each is up to three model calls. |
 | `BOURSE_TALK_REPLIES` | `2` | Talk-it-out answers per floor round (0 to 4). Each is one more model call. |
 | `BOURSE_TALK_LOG` | on | Write every floor-conversation model call to `<BOURSE_DATA_DIR>/talk.jsonl`. `off` to stop. |
 | `BOURSE_TALK_MIN` | `15` | Minutes between [floor conversation](#floor-conversation) rounds. `0` = only when you instruct the floor. |
@@ -189,6 +191,8 @@ Rules that hold whatever the model says:
 ## Floor conversation
 
 The floor talks. A **round** goes like this: the Dealing Director opens; Research and On-chain bring the news and up to three **picks** (symbols the desk should look at); Quant, Sentiment, Market Maker and Execution give their read; Risk pushes back; then the floor **talks it out**: model seats that stand opposite a colleague on the same symbol, or were named by one after they spoke, answer that colleague once (at most `BOURSE_TALK_REPLIES` a round, default 2, as a back-and-forth where possible); and the Director closes with the house view: who is bull, who is bear, what goes to the owner.
+
+**Large ideas are debated first.** When a trading seat attaches an idea at or above `BOURSE_DEBATE_MIN_CONF` confidence (default 0.7) in floor talk, it doesn't go straight on. The desk that already said it's on the other side of that symbol (else Risk, else another model desk) makes the case against it, by name; the proposer answers; then the Director (else Risk) rules: `GO` (as proposed), `HALF` (sized off half the confidence) or `NO` (dropped). An unclear ruling counts as `HALF`. These lines carry `debate: "AGAINST" | "FOR" | "VERDICT"` and the ruling carries `verdict`; the idea's rationale says "(debated: half size)". It needs model seats for all three parts and enough free calls; otherwise the idea goes on as before. At most `BOURSE_DEBATES_PER_ROUND` (default 1) a round, since each is up to three model calls; debate speakers don't also take a talk-it-out turn. A `GO` still goes to your queue, or fills on paper only if you allowed model seats on AUTO to trade.
 
 Every line can say how the speaker feels and where they stand: `mood` (confident, excited, calm, cautious, unsure, sceptical, worried) and `stance` (`BULL`/`BEAR`/`FLAT` on one floor symbol, with conviction 0..1). Model seats give their own; stub seats get them from the data (the size of the move, how much loss stop is used), never invented. Research's `picks` are passed to every later speaker. An answer carries `replyTo` with the colleague's first name. A round runs every `BOURSE_TALK_MIN` minutes (default 15, `0` turns the timer off), when the owner sends `instruct`, or on `POST /floor/round`. It needs prices first and does nothing while the floor is halted.
 
