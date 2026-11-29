@@ -31,7 +31,7 @@ const str = (v: unknown, max = 500): v is string => typeof v === "string" && v.l
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const sideOf = (v: unknown): v is Side | "HOLD" => v === "BUY" || v === "SELL" || v === "HOLD";
 
-const NEWS_TAGS = new Set(["MACRO", "FLOW", "VENUE", "ON-CHAIN", "MARKET"]);
+const NEWS_TAGS = new Set(["MACRO", "FLOW", "VENUE", "ON-CHAIN", "MARKET", "FILING"]);
 /** A headline: untrusted text from a public feed. Only https/http links survive; React renders the title as text. */
 function parseNews(raw: Record<string, unknown>): CoreMsg | null {
   if (!str(raw.id, 32) || !str(raw.source, 32) || !str(raw.title, 200) || !raw.title.trim() || !num(raw.publishedAt) || !num(raw.ts)) return null;

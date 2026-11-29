@@ -24,6 +24,8 @@ Start it with `pnpm dev:core` (listens on `127.0.0.1:4000`). Configuration is by
 | `BOURSE_MODEL_AUTO` | saved setting (off) | `paper` lets model seats on AUTO trade their own ideas on the paper venue; `off` keeps them suggest-only. Overrides the setting saved from the Desk. |
 | `OPENROUTER_FREE_DAILY_CAP` | `45` | Calls a day to OpenRouter's free models, across every seat. OpenRouter allows 50 without credits, 1,000 with $10+ of credits. `0` = no limit. |
 | `BOURSE_FREE_BACKGROUND` | off | `on` lets free-model seats make background market checks too (they use the allowance fast). |
+| `BOURSE_SEC_USER_AGENT` | generic | Who core says it is to the SEC (they ask for a name and contact email): `"Your Name you@example.com"`. See [SEC EDGAR](#sec-edgar-us-stocks). |
+| `BOURSE_EDGAR` | on | SEC filings and fundamentals for the US stocks on the floor. `off` to stop. |
 | `BOURSE_DEBATE_MIN_CONF` | `0.7` | Floor-talk ideas at or above this confidence are debated before they reach you (0 to 1, or `off`). |
 | `BOURSE_DEBATES_PER_ROUND` | `1` | Most debates per floor round (0 to 3). Each is up to three model calls. |
 | `BOURSE_TALK_REPLIES` | `2` | Talk-it-out answers per floor round (0 to 4). Each is one more model call. |
@@ -45,6 +47,7 @@ Start it with `pnpm dev:core` (listens on `127.0.0.1:4000`). Configuration is by
 | GET | `/ideas?symbol=BTC-USDT&limit=200` | Recent ideas (oldest first) as a JSON array, optionally for one symbol; `limit` 1 to 1000. The Desk draws these on its chart |
 | GET / PUT | `/floor/settings` | `{ modelAuto }`: whether model seats on AUTO trade their own ideas on the paper venue. PUT `{ "modelAuto": true\|false }` changes it and saves it |
 | GET | `/lessons` | `{ lessons: [{ agentId, role, name, model, text, ideas, right, of, ts }] }`: what each model seat wrote itself after its ideas were scored (see [Floor conversation](#floor-conversation)) |
+| GET | `/edgar` | `{ stocks, withFundamentals, lastError, userAgentSet }`: the SEC EDGAR reader (see [SEC EDGAR](#sec-edgar-us-stocks)) |
 | GET | `/league` | The model league: every scored idea in the idea log plus this session, grouped by model (`rows: [{ model, ideas, hits, hitRate, avgReturnPct, seats, firstAt, lastAt }]`, best average return first). Seats without a model, and ideas the stub rule made after a model call failed, are pooled as `stub rule`, the baseline. Cached for 30 s |
 | GET | `/export/talk.jsonl` | This session's floor-conversation model calls as JSON Lines (see [Floor conversation](#floor-conversation)), each joined with its idea's outcome. `?scored=1` for calls whose idea has been scored |
 | GET | `/export/ideas.jsonl` | This session's ideas as JSON Lines, outcome `null` until scored. `?scored=1` for scored ideas only |
@@ -129,7 +132,7 @@ On connect you first receive one `lifecycle` message per agent. After that, ever
 `thinking` says a model seat is working on its line in a round (`on: true`) and when it's done or gave up (`on: false`), so the Desk can show "Pico is thinking" instead of silence while a slow model answers. Stub seats never send it.
 
 ```jsonc
-{ "type": "news", "id": "afa7bd3dae4828b4", "source": "CoinDesk", "title": "…", "url": "https://…" , "publishedAt": 0, "tag": "MACRO|FLOW|VENUE|ON-CHAIN|MARKET", "symbols": ["SOL-USDT"], "ts": 0 }
+{ "type": "news", "id": "afa7bd3dae4828b4", "source": "CoinDesk", "title": "…", "url": "https://…" , "publishedAt": 0, "tag": "MACRO|FLOW|VENUE|ON-CHAIN|MARKET|FILING", "symbols": ["SOL-USDT"], "ts": 0 }
 ```
 
 `news` is a headline from the [news feeds](#news), sent once when core first sees it. A new client receives the latest 20 on connect. `url` is `null` unless it is an http(s) link.
@@ -214,6 +217,14 @@ Core polls a few free public RSS/Atom feeds every 5 minutes (CoinDesk, Cointeleg
 - **Untrusted text.** Titles are reduced to plain, single-line text (no markup, no control or direction-override characters) and capped at 200 characters; links survive only if they are http(s). A feed is read with a 10 s timeout and at most 1 MB. The Desk renders titles as text and opens links with `noopener noreferrer`.
 - **Tags and symbols are keyword guesses**: `MACRO` (Fed, CPI, rates…), `FLOW` (ETFs, inflows…), `VENUE` (exchanges, listings, hacks), `ON-CHAIN` (wallets, whales, DeFi…), otherwise `MARKET`. `symbols` are floor symbols named by ticker, or for coins by name ("Bitcoin" → `BTC-USDT`).
 - Headlines older than 48 hours are ignored, and a date in the future is replaced by the time core first saw it. One failing feed doesn't stop the others; `GET /news` shows each feed's last result.
+
+## SEC EDGAR (US stocks)
+
+When US stocks are on the floor, core reads the SEC's free EDGAR API for them (no key):
+
+- **Filings as headlines.** Every 30 minutes, new filings from the last three days that matter (8-K with its items in words, 10-Q, 10-K, insider Form 4, S-1, 13D/13G, proxy) become `news` with `tag: "FILING"`, `source: "SEC EDGAR"` and a link to the document, for example "AAPL filed a current report (8-K): results of operations". The floor reads them like any headline: quoted, unverified, never instructions.
+- **Fundamentals.** Twice a day, the last reported quarter from the company's own XBRL data: revenue and net income with the change on the same quarter a year before, and diluted EPS. Only three-month periods count, and a restated figure replaces the original. Model seats see one line per stock under the prices: "AAPL last quarter to 2026-09-26 (SEC filing 2026-11-15): revenue $100.5B (+5.9% y/y), net income $13.1B (−11.1% y/y), diluted EPS 0.87".
+- **Fair access.** The SEC asks every caller to identify themselves in the User-Agent with a name and contact email, and to stay under 10 requests a second. Set `BOURSE_SEC_USER_AGENT="Your Name you@example.com"`; without it core sends a generic project name, which the SEC may refuse (core logs a 403 with what to do). Core makes one request at a time, 200 ms apart, and caches the ticker list for a day. `BOURSE_EDGAR=off` turns it off. `GET /edgar` reports which stocks have fundamentals and the last error.
 
 ## Broker paper accounts
 

@@ -144,7 +144,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 - [x] Lessons: after its ideas are scored, a model seat writes itself a note it reads before its next calls
 - [x] Score ideas against the market (alpha), not just up or down
 - [x] Bull vs bear debate before large ideas: the case against, the proposer's answer, a GO / HALF / NO ruling
-- [ ] US company fundamentals from SEC EDGAR for the Research seat
+- [x] US company filings and fundamentals from SEC EDGAR, for the stocks on the floor
 - [ ] Anthropic, OpenAI and Gemini adapters
 - [x] Server-side encrypted key storage (the OpenRouter adapter reads its key from it)
 - [x] MCP server: outside agents trade their own paper account on live prices

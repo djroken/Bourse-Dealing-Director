@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { createCatalog } from './catalog';
 import { createLeague } from './league';
 import { createLessons, type Lessons } from './lessons';
+import { createEdgar, type EdgarGet } from './edgar';
 import { createNewsDesk, fetchFeedText, type TextFetch } from './news';
 import { VENUE_LABEL, alpacaPaper, binanceTestnet, httpFetch, type HttpFetch, type Venue, type VenueId } from './venues';
 import { MAX_SECRET_LENGTH, SECRET_ID, openSecretStore, parseMasterKey, type SecretStore } from './secrets';
@@ -36,6 +37,8 @@ export interface ServerDeps {
   http?: HttpFetch;
   /** Fetches news feeds. Defaults to the network, or to "offline" when feedDeps is replaced (tests). */
   fetchText?: TextFetch;
+  /** Fetches SEC EDGAR JSON. Same default as fetchText. */
+  edgarGet?: EdgarGet;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -273,6 +276,22 @@ export function buildServer(config: CoreConfig, deps: ServerDeps = {}) {
     log,
   });
   server.get('/news', async () => ({ ...news.status(), latest: news.latest().slice(0, 20) }));
+  // ---- SEC EDGAR: filings as headlines and quarterly fundamentals, for the US stocks on the floor ---------------------
+  const edgarSymbols = () => built.instruments.filter((i) => i.kind === 'stock').map((i) => i.symbol);
+  const edgar = createEdgar({
+    get: deps.edgarGet ?? (deps.feedDeps ? async () => { throw new Error('offline'); } : async (url, headers) => {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const len = Number(r.headers.get('content-length') ?? 0);
+      if (len > 8_000_000) throw new Error('response too large');
+      return r.json();
+    }),
+    userAgent: config.secUserAgent,
+    symbols: edgarSymbols,
+    onFilings: (h) => engine.postNews(h),
+    log,
+  });
+  server.get('/edgar', async () => edgar.status());
   // Training/eval log of the floor conversation: one line per model call, written as it happens. Outcomes live in
   // ideas.jsonl (join on ideaId); /export/talk.jsonl joins them for you from this session's memory.
   const talkFile = join(config.dataDir, 'talk.jsonl');
@@ -357,6 +376,7 @@ export function buildServer(config: CoreConfig, deps: ServerDeps = {}) {
     engine,
     log,
     notesFor: (id) => lessons!.notesFor(id),
+    fundamentalsFor: (symbol) => edgar.lineFor(symbol),
     initialMemory: readMemory(),
     replies: config.talkReplies ?? 2,
     debateMinConfidence: config.debateMinConfidence ?? 0.7,
@@ -614,6 +634,7 @@ export function buildServer(config: CoreConfig, deps: ServerDeps = {}) {
       talk.start();
       news.start();
       lessons!.start();
+      if (edgarSymbols().length && config.edgar !== false) edgar.start();
       return port;
     },
     async stop(): Promise<void> {
@@ -621,6 +642,7 @@ export function buildServer(config: CoreConfig, deps: ServerDeps = {}) {
       talk.stop();
       news.stop();
       lessons!.stop();
+      edgar.stop();
       clearInterval(saver);
       saveState();
       await ideaWrites;

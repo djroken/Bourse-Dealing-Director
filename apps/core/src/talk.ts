@@ -32,6 +32,8 @@ export interface TalkOptions {
   initialMemory?: unknown;
   /** Called after every round with the rounds remembered, to save them. */
   onMemory?: (memory: RoundMemory[]) => void;
+  /** A stock's latest quarter from its SEC filings, one line, when known. */
+  fundamentalsFor?: (symbol: string) => string | null;
   /** A seat's own lessons from scored ideas, shown in its prompts. */
   notesFor?: (agentId: string) => string[];
   /**
@@ -298,6 +300,10 @@ export function createTalk(opts: TalkOptions) {
       `Time ${new Date(now()).toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
       'Market:',
       ...marketLines().map((l) => `- ${l}`),
+      ...(() => {
+        const f = engine.instruments().filter((i) => i.kind === 'stock').map((i) => opts.fundamentalsFor?.(i.symbol)).filter((x): x is string => !!x);
+        return f.length ? ['Fundamentals (from the companies\' own SEC filings):', ...f.map((l) => `- ${l}`)] : [];
+      })(),
       trades ? bookLine(a) : '',
       ...trackLines(a),
       ...(() => {
