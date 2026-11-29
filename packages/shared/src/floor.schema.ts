@@ -132,7 +132,7 @@ export const NewsMsgSchema = z.object({
   title: z.string().max(200),
   url: z.string().max(300).nullable(),
   publishedAt: z.number(),
-  tag: z.enum(['MACRO', 'FLOW', 'VENUE', 'ON-CHAIN', 'MARKET']),
+  tag: z.enum(['MACRO', 'FLOW', 'VENUE', 'ON-CHAIN', 'MARKET', 'FILING']),
   symbols: z.array(z.string().max(16)).max(12),
   ts: z.number(),
 });

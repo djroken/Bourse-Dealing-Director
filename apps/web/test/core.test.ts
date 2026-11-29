@@ -412,6 +412,7 @@ describe("headlines from core", () => {
   it("only http(s) links survive and malformed headlines are dropped", () => {
     expect(parseCoreMsg(news({ url: "javascript:alert(1)" }))).toMatchObject({ url: null });
     expect(parseCoreMsg(news({ tag: "SPAM" }))).toBeNull();
+    expect(parseCoreMsg(news({ tag: "FILING", source: "SEC EDGAR", title: "AAPL filed a current report (8-K): results of operations" }))).toMatchObject({ tag: "FILING" });
     expect(parseCoreMsg(news({ title: "x".repeat(201) }))).toBeNull();
     expect(parseCoreMsg(news({ title: "   " }))).toBeNull();
   });

@@ -101,7 +101,7 @@ export interface CoreNews {
   title: string;
   url: string | null;
   publishedAt: number;
-  tag: "MACRO" | "FLOW" | "VENUE" | "ON-CHAIN" | "MARKET";
+  tag: "MACRO" | "FLOW" | "VENUE" | "ON-CHAIN" | "MARKET" | "FILING";
   symbols: string[];
 }
 

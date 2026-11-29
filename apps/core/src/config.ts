@@ -39,6 +39,10 @@ export interface CoreConfig {
   talkReplies?: number;
   /** Floor-talk ideas at or above this confidence are debated first (BOURSE_DEBATE_MIN_CONF, 0-1, or off). Default 0.7. */
   debateMinConfidence?: number;
+  /** SEC EDGAR filings and fundamentals for the US stocks on the floor (BOURSE_EDGAR, default on when stocks are). */
+  edgar?: boolean;
+  /** The User-Agent sent to the SEC, which asks for a name and contact email (BOURSE_SEC_USER_AGENT). */
+  secUserAgent?: string;
   /** Debates per floor round (BOURSE_DEBATES_PER_ROUND, 0-3). Default 1. */
   debatesPerRound?: number;
   /** Minutes between floor conversation rounds (BOURSE_TALK_MIN). 0 = only when the owner asks. Default 15. */
@@ -128,6 +132,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
       if (!Number.isFinite(n) || n < 0 || n > 1) throw new Error(`BOURSE_DEBATE_MIN_CONF must be 0 to 1 or off, got "${v}"`);
       return n;
     })(),
+    edgar: !/^(0|off|false|no)$/i.test(pick(env, 'BOURSE_EDGAR') ?? ''),
+    ...(pick(env, 'BOURSE_SEC_USER_AGENT') ? { secUserAgent: pick(env, 'BOURSE_SEC_USER_AGENT')!.replace(/[^\x20-\x7e]/g, '').slice(0, 200) } : {}),
     debatesPerRound: (() => {
       const v = pick(env, 'BOURSE_DEBATES_PER_ROUND');
       if (v === undefined) return 1;

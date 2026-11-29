@@ -12,6 +12,7 @@ const TAG_COLOR: Record<string, { color: string; border: string }> = {
   FLOW: { color: "var(--cFFB13D)", border: "rgba(255,177,61,0.3)" },
   VENUE: { color: "var(--c9AA5B1)", border: "rgba(154,165,177,0.3)" },
   MARKET: { color: "var(--c98A3AD)", border: "rgba(152,163,173,0.3)" },
+  FILING: { color: "var(--cFF9E2C)", border: "rgba(255,158,44,0.35)" },
 };
 
 export default function RightRail({ s, v, a }: { s: DeskState; v: DeskView; a: DeskActions }) {

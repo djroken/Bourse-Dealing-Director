@@ -15,7 +15,7 @@ export interface Headline {
   url: string | null;
   /** When the feed says it was published (ms), or when core first saw it. */
   publishedAt: number;
-  tag: 'MACRO' | 'FLOW' | 'VENUE' | 'ON-CHAIN' | 'MARKET';
+  tag: 'MACRO' | 'FLOW' | 'VENUE' | 'ON-CHAIN' | 'MARKET' | 'FILING';
   /** Floor symbols the headline names, e.g. ["BTC-USDT"]. */
   symbols: string[];
 }
