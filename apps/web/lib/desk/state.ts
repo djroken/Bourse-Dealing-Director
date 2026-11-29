@@ -35,6 +35,9 @@ export interface SeqEvent {
   replyTo?: string;
   /** A lesson the seat wrote itself after its ideas were scored. */
   lesson?: boolean;
+  /** Part of a debate on a large idea, and the verdict when it's the ruling. */
+  debate?: "AGAINST" | "FOR" | "VERDICT";
+  verdict?: "GO" | "HALF" | "NO";
 }
 export const MOODS = ["confident", "excited", "calm", "cautious", "unsure", "sceptical", "worried"] as const;
 export type Mood = (typeof MOODS)[number];

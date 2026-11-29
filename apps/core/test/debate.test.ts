@@ -125,3 +125,93 @@ describe('a round where the floor talks it out', () => {
     expect(chat.some((m) => m.replyTo)).toBe(false);
   });
 });
+
+describe('a large idea is debated before it reaches the owner', () => {
+  const setup = (verdictReply: string, opts: { minConf?: number } = {}) => {
+    const r: Record<string, string> = {
+      'ollama:quant': '{"say":"SOL breakout, Kite. Buying.","mood":"confident","stance":{"symbol":"SOL-USDT","view":"BULL","conviction":0.85},"idea":{"symbol":"SOL-USDT","side":"BUY","confidence":0.85}}',
+      'ollama:mm': '{"say":"SOL is stretched, I would fade it.","mood":"sceptical","stance":{"symbol":"SOL-USDT","view":"BEAR","conviction":0.6},"idea":null}',
+      'ollama:director': '{"say":"Desks, your read on SOL?","idea":null}',
+    };
+    const f = floor(async (model, p) => {
+      if (p.user.includes('Make the strongest case AGAINST')) return { ok: true, text: '{"say":"Pico, funding is flipping and the move is on thin volume. This is a chase.","mood":"worried","stance":{"symbol":"SOL-USDT","view":"BEAR","conviction":0.7}}' };
+      if (p.user.includes('argued against your')) return { ok: true, text: '{"say":"Kite, fair on volume, but the breakout held twice. I still want it, smaller.","mood":"cautious","stance":{"symbol":"SOL-USDT","view":"BULL","conviction":0.6}}' };
+      if (p.user.includes('Debate verdict')) return { ok: true, text: verdictReply };
+      return { ok: true, text: r[model] ?? '{"say":"Ok.","idea":null}' };
+    });
+    f.set('Quant / Signals', 'ollama:quant');
+    f.set('Market Maker', 'ollama:mm');
+    f.set('Dealing Director', 'ollama:director');
+    const t = createTalk({ engine: f.engine, now: () => NOW, intervalMs: 0, ...(opts.minConf === undefined ? {} : { debateMinConfidence: opts.minConf }) });
+    return { ...f, t };
+  };
+
+  it('the case against, the answer and the verdict show on the floor; HALF halves the size', async () => {
+    const { ws, t, engine } = setup('{"say":"Both have a point. Pico gets it at half size.","verdict":"HALF"}');
+    await t.runRound();
+    const chat = ws.of('chat');
+    for (const m of chat) expect(AgentChatMsgSchema.safeParse(m).success, JSON.stringify(m)).toBe(true);
+    const d = chat.filter((m) => m.debate);
+    // No one bearish has spoken yet and Risk has no model, so the other model desk (Kite) makes the case against.
+    expect(d.map((m) => [String(m.name).split(' ')[0], m.debate, m.replyTo])).toEqual([
+      ['Kite', 'AGAINST', 'Pico'],
+      ['Pico', 'FOR', 'Kite'],
+      ['Vega', 'VERDICT', 'Pico'],
+    ]);
+    expect(d.at(-1)).toMatchObject({ verdict: 'HALF' });
+    const intent = ws.of('intent').find((m) => m.role === 'Quant / Signals' && m.side === 'BUY')!;
+    expect(String(intent.rationale)).toContain('in floor talk (debated: half size)');
+    const full = engine.agents.find((a) => a.config.role === 'Quant / Signals')!.config.riskLimits.maxClip;
+    expect(Number(intent.size) * 215).toBeLessThan(full * 0.5); // sized off half the confidence
+  });
+
+  it('NO drops the idea; small ideas and floors without a model judge go straight on', async () => {
+    const no = setup('{"say":"Not today. Pico, stand down.","verdict":"NO"}');
+    await no.t.runRound();
+    expect(no.ws.of('chat').find((m) => m.debate === 'VERDICT')).toMatchObject({ verdict: 'NO' });
+    expect(no.ws.of('intent').some((m) => m.role === 'Quant / Signals' && m.side === 'BUY' && /floor talk/.test(String(m.rationale)))).toBe(false);
+
+    const off = setup('{"verdict":"NO"}', { minConf: 0.9 }); // 0.85 is under the bar
+    await off.t.runRound();
+    expect(off.ws.of('chat').some((m) => m.debate)).toBe(false);
+    expect(off.ws.of('intent').some((m) => m.role === 'Quant / Signals' && /floor talk: /.test(String(m.rationale)))).toBe(true);
+
+    const noJudge = setup('{"verdict":"NO"}');
+    noJudge.set('Dealing Director', 'gpt-5.1'); // stub
+    noJudge.set('Risk Officer', 'gpt-5.1');
+    await noJudge.t.runRound();
+    expect(noJudge.ws.of('chat').some((m) => m.debate)).toBe(false);
+  });
+
+  it('an unclear ruling means half size, and only one debate per round by default', async () => {
+    const { ws, t } = setup('{"say":"Hard to call."}');
+    await t.runRound();
+    expect(ws.of('chat').find((m) => m.debate === 'VERDICT')).toMatchObject({ verdict: 'HALF' });
+    expect(ws.of('chat').filter((m) => m.debate === 'VERDICT')).toHaveLength(1);
+  });
+});
+
+describe('who argues against', () => {
+  it('a desk that already said it is bearish on the symbol makes the case against; Risk otherwise', async () => {
+    const run = async (quantView: 'BEAR' | 'BULL', riskModel: boolean) => {
+      const f = floor(async (model, p) => {
+        if (p.user.includes('Make the strongest case AGAINST')) return { ok: true, text: '{"say":"Against.","mood":"sceptical"}' };
+        if (p.user.includes('argued against your')) return { ok: true, text: '{"say":"Still want it."}' };
+        if (p.user.includes('Debate verdict')) return { ok: true, text: '{"say":"Go.","verdict":"GO"}' };
+        if (model === 'ollama:quant') return { ok: true, text: `{"say":"View.","stance":{"symbol":"SOL-USDT","view":"${quantView}","conviction":0.6},"idea":null}` };
+        if (model === 'ollama:mm') return { ok: true, text: '{"say":"Big long SOL.","idea":{"symbol":"SOL-USDT","side":"BUY","confidence":0.9}}' };
+        return { ok: true, text: '{"say":"Ok.","idea":null}' };
+      });
+      f.set('Quant / Signals', 'ollama:quant');
+      f.set('Market Maker', 'ollama:mm');
+      f.set('Dealing Director', 'ollama:director');
+      if (riskModel) f.set('Risk Officer', 'ollama:risk');
+      await createTalk({ engine: f.engine, now: () => NOW, intervalMs: 0 }).runRound();
+      const against = f.ws.of('chat').find((m) => m.debate === 'AGAINST')!;
+      const verdict = f.ws.of('chat').find((m) => m.debate === 'VERDICT')!;
+      return [String(against.name).split(' ')[0], verdict.verdict, String(f.ws.of('intent').find((m) => m.role === 'Market Maker' && m.side === 'BUY')?.rationale ?? '')];
+    };
+    expect(await run('BEAR', true)).toEqual(['Pico', 'GO', expect.stringContaining('(debated: go as proposed)')]);
+    expect((await run('BULL', true))[0]).toBe('Bastion'); // nobody bearish: Risk
+  });
+});

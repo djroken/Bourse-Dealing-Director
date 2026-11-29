@@ -40,6 +40,16 @@ const MOOD_COLOR: Record<string, string> = {
 /** Mood, stance and picks as small labelled tags: what a speaker feels and thinks, readable at a glance. */
 export function talkTags(e: SeqEvent): ChatRow["tags"] {
   const t: NonNullable<ChatRow["tags"]> = [];
+  if (e.debate === "AGAINST") t.push({ key: "debate", label: "CASE AGAINST", color: "var(--cFF7A7A)", title: "Debate on a large idea: the case against it" });
+  if (e.debate === "FOR") t.push({ key: "debate", label: "DEFENDS", color: "var(--c3ECF8E)", title: "Debate on a large idea: the proposer answers" });
+  if (e.debate === "VERDICT") {
+    const v = e.verdict ?? "HALF";
+    t.push({
+      key: "debate", label: v === "GO" ? "VERDICT · GO" : v === "HALF" ? "VERDICT · HALF SIZE" : "VERDICT · DROPPED",
+      color: v === "GO" ? "var(--c3ECF8E)" : v === "HALF" ? "var(--cFFB13D)" : "var(--cFF7A7A)",
+      title: v === "GO" ? "The idea goes on as proposed" : v === "HALF" ? "The idea goes on at half size" : "The idea was dropped",
+    });
+  }
   if (e.lesson) t.push({ key: "lesson", label: "LESSON", color: "var(--cFF9E2C)", title: "A note the seat wrote itself after its ideas were scored; it reads it before its next calls" });
   if (e.mood) t.push({ key: "mood", label: e.mood.toUpperCase(), color: MOOD_COLOR[e.mood] ?? "var(--c98A3AD)", title: `Says they feel ${e.mood}` });
   if (e.stance) {

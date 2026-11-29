@@ -320,6 +320,17 @@ describe("floor conversation", () => {
     expect(rows[2]!.tags).toBeUndefined(); // nothing odd survives
     expect(rows[2]!.replyTo).toBeUndefined();
   });
+  it("a debate on a large idea is tagged: the case against, the defence, and the verdict", () => {
+    let s: DeskState = { ...base(), core: "live", seq: [] };
+    const add = (over: Record<string, unknown>) => (s = { ...s, ...applyCoreMsg(s, parseCoreMsg(chat(over))!)! });
+    add({ debate: "AGAINST", replyTo: "Kite", round: "R1" });
+    add({ debate: "FOR", round: "R1" });
+    add({ debate: "VERDICT", verdict: "HALF", round: "R1" });
+    add({ debate: "MAYBE", verdict: "YES", round: "R1" });
+    expect(AgentChatMsgSchema.safeParse(chat({ debate: "VERDICT", verdict: "NO" })).success).toBe(true);
+    const tags = buildView(s).chat.filter((r) => r.kind === "msg").map((r) => r.tags?.map((t) => t.label) ?? []);
+    expect(tags).toEqual([["CASE AGAINST"], ["DEFENDS"], ["VERDICT · HALF SIZE"], []]);
+  });
   it("the owner's echoed words show as YOU; unknown seats are ignored", () => {
     const s = base();
     const p = applyCoreMsg(s, parseCoreMsg(chat({ agentId: "OWNER", role: "Owner", name: "YOU", text: "flatten SOL" }))!)!;

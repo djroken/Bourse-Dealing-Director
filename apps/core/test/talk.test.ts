@@ -31,7 +31,8 @@ function floor(advisor?: Advisor) {
   engine.pushTick('SOL-USDT', tick(215, 4.1));
   engine.pushTick('ETH-USDT', tick(3_400, -0.6));
   ws.sent.length = 0;
-  const talk = createTalk({ engine, now: () => t, intervalMs: 0, funding: () => new Map([['BTC', 0.01]]) });
+  // Debates have their own tests (debate.test.ts); these keep to one pass round the desk.
+  const talk = createTalk({ engine, now: () => t, intervalMs: 0, funding: () => new Map([['BTC', 0.01]]), debateMinConfidence: 2 });
   return { engine, ws, talk, advance: (ms: number) => (t += ms) };
 }
 

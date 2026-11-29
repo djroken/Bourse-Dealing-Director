@@ -359,6 +359,8 @@ export function buildServer(config: CoreConfig, deps: ServerDeps = {}) {
     notesFor: (id) => lessons!.notesFor(id),
     initialMemory: readMemory(),
     replies: config.talkReplies ?? 2,
+    debateMinConfidence: config.debateMinConfidence ?? 0.7,
+    debatesPerRound: config.debatesPerRound ?? 1,
     onMemory: saveMemory,
     onCall: logCall,
     headlines: () => news.latest(),

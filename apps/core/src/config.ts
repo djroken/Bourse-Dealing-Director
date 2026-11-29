@@ -37,6 +37,10 @@ export interface CoreConfig {
   talkLog?: boolean;
   /** Talk-it-out replies per floor round (BOURSE_TALK_REPLIES, 0-4, default 2). */
   talkReplies?: number;
+  /** Floor-talk ideas at or above this confidence are debated first (BOURSE_DEBATE_MIN_CONF, 0-1, or off). Default 0.7. */
+  debateMinConfidence?: number;
+  /** Debates per floor round (BOURSE_DEBATES_PER_ROUND, 0-3). Default 1. */
+  debatesPerRound?: number;
   /** Minutes between floor conversation rounds (BOURSE_TALK_MIN). 0 = only when the owner asks. Default 15. */
   talkMin?: number;
   /** Route owner-approved orders to a broker paper account instead of core's paper venue. Default: core's paper venue. */
@@ -116,6 +120,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     stocks: pick(env, 'BOURSE_STOCKS'),
     talkMin: talkOf(pick(env, 'BOURSE_TALK_MIN')),
     talkLog: !/^(0|off|false|no)$/i.test(pick(env, 'BOURSE_TALK_LOG') ?? ''),
+    debateMinConfidence: (() => {
+      const v = pick(env, 'BOURSE_DEBATE_MIN_CONF');
+      if (v === undefined) return 0.7;
+      if (/^(off|false|no|none)$/i.test(v)) return 2; // above any confidence: never debates
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1) throw new Error(`BOURSE_DEBATE_MIN_CONF must be 0 to 1 or off, got "${v}"`);
+      return n;
+    })(),
+    debatesPerRound: (() => {
+      const v = pick(env, 'BOURSE_DEBATES_PER_ROUND');
+      if (v === undefined) return 1;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 3) throw new Error(`BOURSE_DEBATES_PER_ROUND must be 0 to 3, got "${v}"`);
+      return n;
+    })(),
     talkReplies: (() => {
       const v = pick(env, 'BOURSE_TALK_REPLIES');
       if (v === undefined) return 2;

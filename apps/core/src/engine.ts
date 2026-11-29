@@ -15,6 +15,8 @@ export interface ChatMeta {
   picks?: string[];
   replyTo?: string;
   lesson?: boolean;
+  debate?: 'AGAINST' | 'FOR' | 'VERDICT';
+  verdict?: 'GO' | 'HALF' | 'NO';
 }
 import type { Venue, VenueResult } from './venues';
 import type { Headline } from './news';

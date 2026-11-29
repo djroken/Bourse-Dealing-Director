@@ -94,6 +94,10 @@ export const AgentChatMsgSchema = z.object({
   replyTo: z.string().max(32).optional(),
   /** A lesson the seat wrote itself after its ideas were scored. */
   lesson: z.boolean().optional(),
+  /** Part of a debate on a large idea: the case against it, the proposer's answer, or the verdict. */
+  debate: z.enum(['AGAINST', 'FOR', 'VERDICT']).optional(),
+  /** The verdict on a debated idea: as proposed, half size, or dropped. */
+  verdict: z.enum(['GO', 'HALF', 'NO']).optional(),
 });
 
 /** A seat's model use today (UTC). `spendToday` is null when the provider doesn't report cost. */
