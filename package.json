@@ -31,6 +31,6 @@
     "watch:core": "pnpm --filter core watch"
   },
   "devDependencies": {
-    "concurrently": "^10.0.7"
+    "concurrently": "^10.1.0"
   }
 }
